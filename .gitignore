@@ -1,0 +1,9 @@
+bin/
+obj/
+/history/
+*.jsonl
+logs/
+reports/
+local-reports/
+*.local.md
+*.probe.md

@@ -1,0 +1,38 @@
+name: build-and-test
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Verify Framework compiler
+        shell: powershell
+        run: |
+          $csc = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          if (-not (Test-Path -LiteralPath $csc -PathType Leaf)) {
+            Write-Error ('Required compiler was not found: ' + $csc)
+            exit 2
+          }
+
+      - name: Build with Framework csc
+        shell: powershell
+        run: |
+          $script = [System.IO.File]::ReadAllText((Join-Path (Get-Location).Path 'build.ps1'))
+          & ([scriptblock]::Create($script))
+          if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+          }
+
+      - name: Run tests
+        shell: powershell
+        run: |
+          & .\bin\WhaleDiskWatch.Tests.exe
+          if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+          }
