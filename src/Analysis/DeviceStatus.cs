@@ -36,6 +36,7 @@ namespace WhaleDiskWatch.Analysis
         internal readonly string Recovery;
         internal AlertLevel Level { get; private set; }
         internal DateTime SinceUtc { get; private set; }
+        internal DateTime RaisedUtc { get; private set; }
         internal bool Unknown { get; private set; }
         internal bool Repeated { get; private set; }
         internal bool Active { get { return Level != AlertLevel.None; } }
@@ -52,6 +53,9 @@ namespace WhaleDiskWatch.Analysis
             Repeated = Active && next == Level;
             if (Unknown || Repeated)
                 return;
+            // 降级会改变本级别起始时间，但不应当作新触发。保留最近一次触发或升级时间。
+            if (next.Value > Level)
+                RaisedUtc = time;
             Level = next.Value;
             if (Active)
                 SinceUtc = time;
@@ -75,6 +79,23 @@ namespace WhaleDiskWatch.Analysis
         internal readonly Alert WearAlert = new Alert("Wear 跃升", "连续 " + StableIntervals + " 次增量在 0 至 " + (WearJump - 1) + " 个百分点");
         internal readonly Alert SpaceAlert = new Alert("剩余空间不足", "剩余空间达到 15%");
 
+        internal bool Tracked;
+        internal bool IsDisk { get; private set; }
+        internal IEnumerable<Alert> Rules
+        {
+            get
+            {
+                yield return HealthAlert;
+                if (IsDisk)
+                {
+                    yield return HeatAlert;
+                    yield return WearAlert;
+                }
+                else
+                    yield return SpaceAlert;
+            }
+        }
+
         internal string Name { get; private set; }
         internal HealthStatus? Health { get; private set; }
         internal long? CapacityBytes { get; private set; }
@@ -93,6 +114,7 @@ namespace WhaleDiskWatch.Analysis
             HealthAlert.Evaluate(HealthLevel(Health), time);
 
             DiskSnapshot disk = device as DiskSnapshot;
+            IsDisk = disk != null;
             if (disk != null)
             {
                 bool adjacent = lastIndex > 0 && lastIndex == index - 1 && time - lastTime <= MaxInterval;

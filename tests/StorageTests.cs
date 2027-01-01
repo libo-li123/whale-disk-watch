@@ -213,6 +213,8 @@ namespace WhaleDiskWatch.Tests
             finally
             {
                 File.Delete(path);
+                for (int i = 1; i <= HistoryStore.Archives; i++)
+                    File.Delete(path + "." + i);
             }
         }
 

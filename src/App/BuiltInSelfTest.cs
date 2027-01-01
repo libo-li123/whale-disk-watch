@@ -91,10 +91,16 @@ namespace WhaleDiskWatch.App
             StatusReport report = StatusAnalyzer.Analyze(new[] { first });
             Require(report.Alerts.Count == 0 && !report.Disks[0].Temperature.Delta.HasValue,
                 "A single reading cannot confirm heat or a trend.");
+            AlertNotifications notifications = new AlertNotifications();
+            Require(notifications.Observe(report) == null, "Initial replay must be silent.");
             report = StatusAnalyzer.Analyze(new[] { first, second });
             Require(report.Disks[0].Temperature.Delta == 2 && report.Disks[0].HeatAlert.Active
                 && report.Disks[0].WearAlert.Active && report.Volumes[0].SpaceAlert.Level == AlertLevel.Reminder
                 && report.HasUnknown, "Unexpected trend or alert evaluation.");
+            passed++;
+            Require(AlertNotifications.Health(report) == HealthStatus.Warning
+                && notifications.Observe(report) != null && notifications.Observe(report) == null,
+                "New alerts should update the tray and notify only once.");
             passed++;
         }
 

@@ -18,7 +18,7 @@ namespace WhaleDiskWatch.App
         [STAThread]
         public static int Main(string[] args)
         {
-            if (args.Length > 0)
+            if (args.Length > 0 && !(args.Length == 1 && args[0] == "--tray"))
                 InitializeCommandLine();
             int exitCode = Run(args);
             if (exitCode != 0)
@@ -50,7 +50,7 @@ namespace WhaleDiskWatch.App
         {
             if (args == null || args.Length == 0)
             {
-                return RunWindow();
+                return RunDesktop(false);
             }
 
             if (args[0] == "--history")
@@ -70,6 +70,12 @@ namespace WhaleDiskWatch.App
                 PrintUsage();
                 return 2;
             }
+
+            if (args[0] == "--tray")
+                return RunDesktop(true);
+
+            if (args[0] == "--install-task" || args[0] == "--uninstall-task")
+                return DailyTask.Run(args[0] == "--install-task");
 
             if (args[0] == "--collect")
             {
@@ -131,6 +137,7 @@ namespace WhaleDiskWatch.App
                 Console.Error.WriteLine("无法追加本地采集历史。");
                 return 1;
             }
+            DesktopInstance.NotifyAppend(DesktopInstance.Name);
             Console.WriteLine(json);
             return 0;
         }
@@ -149,18 +156,35 @@ namespace WhaleDiskWatch.App
             }
         }
 
-        private static int RunWindow()
+        private static int RunDesktop(bool startInTray)
         {
-            Application.EnableVisualStyles();
-            Application.SetCompatibleTextRenderingDefault(false);
-            Application.Run(new MainForm(LoadStatus));
-            return 0;
+            try
+            {
+                using (DesktopInstance instance = new DesktopInstance(DesktopInstance.Name, startInTray))
+                {
+                    if (!instance.IsPrimary)
+                        return 0;
+                    Application.EnableVisualStyles();
+                    Application.SetCompatibleTextRenderingDefault(false);
+                    using (DesktopContext context = new DesktopContext(instance, startInTray, LoadStatus))
+                        Application.Run(context);
+                }
+                return 0;
+            }
+            catch (Exception)
+            {
+                Console.Error.WriteLine("无法启动小鲸鱼磁盘哨兵桌面界面。");
+                return 1;
+            }
         }
 
         private static void PrintUsage()
         {
             Console.Error.WriteLine("用法：");
             Console.Error.WriteLine("  WhaleDiskWatch.exe");
+            Console.Error.WriteLine("  WhaleDiskWatch.exe --tray");
+            Console.Error.WriteLine("  WhaleDiskWatch.exe --install-task");
+            Console.Error.WriteLine("  WhaleDiskWatch.exe --uninstall-task");
             Console.Error.WriteLine("  WhaleDiskWatch.exe --collect");
             Console.Error.WriteLine("  WhaleDiskWatch.exe --history [N]");
             Console.Error.WriteLine("  WhaleDiskWatch.exe --status");

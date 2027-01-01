@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Security.Cryptography;
 using System.Text;
+using System.Threading;
 using System.Web.Script.Serialization;
 using WhaleDiskWatch.Core;
 
@@ -10,12 +12,22 @@ namespace WhaleDiskWatch.History
 {
     internal sealed class HistoryStore
     {
+        internal const int Archives = 3;
+        private const long DefaultLimit = 4 * 1024 * 1024;
         private readonly string path;
+        private readonly string mutexName;
+        private readonly long limit;
         private static readonly Encoding Utf8 = new UTF8Encoding(false);
 
-        internal HistoryStore(string path)
+        internal HistoryStore(string path, long limit = DefaultLimit)
         {
-            this.path = path;
+            if (limit <= 0)
+                throw new ArgumentOutOfRangeException("limit");
+            this.limit = limit;
+            this.path = Path.GetFullPath(path);
+            using (SHA256 sha = SHA256.Create())
+                mutexName = @"Global\WhaleDiskWatch.History." +
+                    BitConverter.ToString(sha.ComputeHash(Utf8.GetBytes(this.path.ToUpperInvariant())));
         }
 
         internal static HistoryStore ForCurrentUser()
@@ -28,19 +40,51 @@ namespace WhaleDiskWatch.History
 
         internal void Append(string json)
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(path));
-            using (FileStream stream = new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.Read))
+            byte[] line = Utf8.GetBytes(json + Environment.NewLine);
+            using (Mutex mutex = new Mutex(false, mutexName))
             {
-                // 上次可能停在半行，也可能仅缺换行。保留原字节，并隔开新快照。
-                if (stream.Length > 0)
+                Enter(mutex);
+                try
                 {
-                    stream.Seek(-1, SeekOrigin.End);
-                    if (stream.ReadByte() != '\n')
-                        stream.WriteByte((byte)'\n');
+                    Directory.CreateDirectory(Path.GetDirectoryName(path));
+                    using (FileStream stream = new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.Read))
+                    {
+                        bool separate = false;
+                        if (stream.Length != 0)
+                        {
+                            stream.Seek(-1, SeekOrigin.End);
+                            separate = stream.ReadByte() != '\n';
+                        }
+                        // 单条超限也保留完整一行，不产生空归档。只在同一文件内补分隔符。
+                        if (stream.Length == 0 || stream.Length + line.Length + (separate ? 1 : 0) <= limit)
+                        {
+                            if (separate)
+                                stream.WriteByte((byte)'\n');
+                            stream.Write(line, 0, line.Length);
+                            return;
+                        }
+                    }
+                    File.Delete(Generation(Archives));
+                    for (int i = Archives - 1; i >= 0; i--)
+                        if (File.Exists(Generation(i)))
+                            File.Move(Generation(i), Generation(i + 1));
+                    using (FileStream stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read))
+                        stream.Write(line, 0, line.Length);
                 }
-                using (StreamWriter writer = new StreamWriter(stream, Utf8))
-                    writer.WriteLine(json);
+                finally { mutex.ReleaseMutex(); }
             }
+        }
+
+        private string Generation(int number)
+        {
+            return number == 0 ? path : path + "." + number.ToString(CultureInfo.InvariantCulture);
+        }
+
+        // 采集进程与回放进程共享同一个锁，避免跨文件读取时发生改名、重复或漏读。
+        private static void Enter(Mutex mutex)
+        {
+            try { mutex.WaitOne(); }
+            catch (AbandonedMutexException) { } // 已取得锁，上一进程留下的半行按坏行处理。
         }
 
         internal List<HistorySummary> ReadRecent(int count)
@@ -63,6 +107,21 @@ namespace WhaleDiskWatch.History
 
         // 按追加顺序逐行读取。坏行保留为间断，不能用它两侧的样本确认连续异常。
         internal IEnumerable<StorageSnapshot> ReadRecords()
+        {
+            using (Mutex mutex = new Mutex(false, mutexName))
+            {
+                Enter(mutex);
+                try
+                {
+                    for (int i = Archives; i >= 0; i--)
+                        foreach (StorageSnapshot record in ReadFile(Generation(i)))
+                            yield return record;
+                }
+                finally { mutex.ReleaseMutex(); }
+            }
+        }
+
+        private static IEnumerable<StorageSnapshot> ReadFile(string path)
         {
             FileStream stream;
             try

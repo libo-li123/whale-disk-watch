@@ -41,6 +41,17 @@ namespace WhaleDiskWatch.Tests
             RunCase("缺测保留告警且不误报正常", TestUnknownAlerts, ref passed, ref failed);
             RunCase("状态摘要、脱敏与只读回放", TestStatusOutput, ref passed, ref failed);
 
+            RunCase("每日任务安装与定向注销命令", TestTaskCommands, ref passed, ref failed);
+            RunCase("桌面单实例、唤起和采集完成信号", TestDesktopInstance, ref passed, ref failed);
+            RunCase("托盘四档状态和优先级", TestTrayHealth, ref passed, ref failed);
+            RunCase("通知基线、升级、去重和恢复后重触发", TestNotifications, ref passed, ref failed);
+            RunCase("合并采集、设备换序和通知脱敏", TestNotificationIdentity, ref passed, ref failed);
+            RunCase("无哈希与哈希冲突时的通知抑制", TestAnonymousNotifications, ref passed, ref failed);
+            RunCase("轮换 UTF-8 字节上限与缺失换行", TestRotationSize, ref passed, ref failed);
+            RunCase("超大单行、归档代数与跨代回放", TestRotationReplay, ref passed, ref failed);
+            RunCase("轮换坏行与当前文件缺失", TestRotationGap, ref passed, ref failed);
+            RunCase("并发追加与轮换隔离", TestConcurrentRotation, ref passed, ref failed);
+
             Console.WriteLine("Tests passed: " + passed + "; failed: " + failed);
             return failed == 0 ? 0 : 1;
         }
@@ -78,6 +89,7 @@ namespace WhaleDiskWatch.Tests
             CheckUsage("--history 3 4");
             CheckUsage("--collect 2");
             CheckUsage("--status 2");
+            CheckUsage("--tray extra");
         }
 
         private static void CheckUsage(string arguments)
@@ -98,7 +110,9 @@ namespace WhaleDiskWatch.Tests
                 string errorText = process.StandardError.ReadToEnd();
                 process.WaitForExit();
                 Assert(process.ExitCode == 2, "无效参数没有返回约定的 2。");
-                Assert(errorText.Contains("用法") && errorText.Contains("--history") && errorText.Contains("--status"), "没有打印完整用法。");
+                Assert(errorText.Contains("用法") && errorText.Contains("--history") && errorText.Contains("--status")
+                    && errorText.Contains("--tray") && errorText.Contains("--install-task")
+                    && errorText.Contains("--uninstall-task"), "没有打印完整用法。");
             }
         }
 

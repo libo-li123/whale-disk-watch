@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using WhaleDiskWatch.Core;
 
 namespace WhaleDiskWatch.Analysis
@@ -12,6 +13,7 @@ namespace WhaleDiskWatch.Analysis
         internal bool HasUnknown;
         internal readonly List<DeviceStatus> Disks = new List<DeviceStatus>();
         internal readonly List<DeviceStatus> Volumes = new List<DeviceStatus>();
+        internal IEnumerable<DeviceStatus> Devices { get { return Disks.Concat(Volumes); } }
         internal readonly List<KeyValuePair<string, Alert>> Alerts = new List<KeyValuePair<string, Alert>>();
 
         internal void Include(DeviceStatus device, Alert rule)
@@ -54,17 +56,9 @@ namespace WhaleDiskWatch.Analysis
             }
 
             report.HasUnknown |= !report.CollectedAtUtc.HasValue || report.InvalidTail;
-            foreach (DeviceStatus disk in report.Disks)
-            {
-                report.Include(disk, disk.HealthAlert);
-                report.Include(disk, disk.HeatAlert);
-                report.Include(disk, disk.WearAlert);
-            }
-            foreach (DeviceStatus volume in report.Volumes)
-            {
-                report.Include(volume, volume.HealthAlert);
-                report.Include(volume, volume.SpaceAlert);
-            }
+            foreach (DeviceStatus device in report.Devices)
+                foreach (Alert rule in device.Rules)
+                    report.Include(device, rule);
             return report;
         }
 
@@ -87,7 +81,7 @@ namespace WhaleDiskWatch.Analysis
                     status = new DeviceStatus();
                 else if (!history.TryGetValue(key, out status))
                 {
-                    status = new DeviceStatus();
+                    status = new DeviceStatus { Tracked = true };
                     history.Add(key, status);
                 }
 

@@ -2,6 +2,7 @@ bin/
 obj/
 /history/
 *.jsonl
+*.jsonl.[123]
 logs/
 reports/
 local-reports/

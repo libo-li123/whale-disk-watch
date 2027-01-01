@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
-using System.Threading.Tasks;
 using System.Windows.Forms;
 using WhaleDiskWatch.Analysis;
 
@@ -11,16 +10,14 @@ namespace WhaleDiskWatch.App
     {
         private static readonly Color Ink = Color.FromArgb(25, 52, 76);
         private static readonly Color Ocean = Color.FromArgb(0, 97, 143);
-        private readonly Func<bool, StatusReport> loadStatus;
         private readonly Button refresh = new Button();
         private readonly Label summary = new Label();
         private readonly Section disks;
         private readonly Section volumes;
         private readonly Section alerts;
 
-        internal MainForm(Func<bool, StatusReport> loadStatus)
+        internal MainForm(Action collect)
         {
-            this.loadStatus = loadStatus;
             Text = "小鲸鱼磁盘哨兵";
             StartPosition = FormStartPosition.CenterScreen;
             AutoScaleDimensions = new SizeF(96, 96);
@@ -54,7 +51,7 @@ namespace WhaleDiskWatch.App
             refresh.ForeColor = Color.White;
             refresh.FlatStyle = FlatStyle.Flat;
             refresh.FlatAppearance.BorderSize = 0;
-            refresh.Click += delegate { Reload(true); };
+            refresh.Click += delegate { collect(); };
             header.Controls.Add(title);
             header.Controls.Add(refresh);
             layout.Controls.Add(header, 0, 0);
@@ -71,7 +68,6 @@ namespace WhaleDiskWatch.App
             layout.Controls.Add(alerts, 0, 4);
             Controls.Add(layout);
 
-            Shown += delegate { Reload(false); };
             KeyPreview = true;
             KeyDown += delegate(object sender, KeyEventArgs e)
             {
@@ -83,34 +79,28 @@ namespace WhaleDiskWatch.App
             };
         }
 
-        private async void Reload(bool collect)
+        internal void Open(bool focusAlerts)
         {
-            if (!refresh.Enabled)
-                return;
+            Show();
+            if (WindowState == FormWindowState.Minimized)
+                WindowState = FormWindowState.Normal;
+            Activate();
+            if (focusAlerts)
+                alerts.FocusRows();
+        }
+
+        internal void StartLoad(bool collect)
+        {
             refresh.Enabled = false;
             summary.ForeColor = Ink;
             summary.Text = collect ? "正在采集并更新历史…" : "正在读取本地历史…";
-            try
+        }
+
+        internal void FinishLoad(StatusReport report, bool collect)
+        {
+            refresh.Enabled = true;
+            if (report == null)
             {
-                StatusReport report = await Task.Run(() => loadStatus(collect));
-                if (IsDisposed || Disposing)
-                    return;
-                summary.Text = StatusText.Summary(report);
-                disks.Reset("物理磁盘无法判定，请点击手动刷新采集。");
-                volumes.Reset("固定卷无法判定，请点击手动刷新采集。");
-                alerts.Reset(!report.CollectedAtUtc.HasValue ? "当前告警无法判定" :
-                    report.HasUnknown ? "已知指标未触发告警，部分指标无法判定。" : "当前没有告警");
-                foreach (DeviceStatus disk in report.Disks)
-                    disks.Add(StatusText.DiskRow(disk), 2);
-                foreach (DeviceStatus volume in report.Volumes)
-                    volumes.Add(StatusText.VolumeRow(volume), 2);
-                foreach (KeyValuePair<string, Alert> alert in report.Alerts)
-                    alerts.Add(StatusText.AlertRow(alert), 0);
-            }
-            catch (Exception)
-            {
-                if (IsDisposed || Disposing)
-                    return;
                 if (!collect)
                 {
                     disks.Reset("物理磁盘无法判定");
@@ -120,12 +110,19 @@ namespace WhaleDiskWatch.App
                 summary.ForeColor = Color.Firebrick;
                 summary.Text = collect ? "刷新失败，请检查采集权限及本地历史。表格仍为上次结果。"
                     : "无法读取本地采集历史，当前状态无法判定。";
+                return;
             }
-            finally
-            {
-                if (!IsDisposed && !Disposing)
-                    refresh.Enabled = true;
-            }
+            summary.Text = StatusText.Summary(report);
+            disks.Reset("物理磁盘无法判定，请点击手动刷新采集。");
+            volumes.Reset("固定卷无法判定，请点击手动刷新采集。");
+            alerts.Reset(!report.CollectedAtUtc.HasValue ? "当前告警无法判定" :
+                report.HasUnknown ? "已知指标未触发告警，部分指标无法判定。" : "当前没有告警");
+            foreach (DeviceStatus disk in report.Disks)
+                disks.Add(StatusText.DiskRow(disk), 2);
+            foreach (DeviceStatus volume in report.Volumes)
+                volumes.Add(StatusText.VolumeRow(volume), 2);
+            foreach (KeyValuePair<string, Alert> alert in report.Alerts)
+                alerts.Add(StatusText.AlertRow(alert), 0);
         }
 
         private sealed class Section : Panel
@@ -179,6 +176,15 @@ namespace WhaleDiskWatch.App
                 Controls.Add(empty);
                 Controls.Add(heading);
                 Reset("正在读取…");
+            }
+
+            internal void FocusRows()
+            {
+                if (table.Rows.Count == 0)
+                    return;
+                table.Focus();
+                table.CurrentCell = table.Rows[0].Cells[0];
+                table.Rows[0].Selected = true;
             }
 
             internal void Reset(string message)
